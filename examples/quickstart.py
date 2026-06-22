@@ -39,7 +39,7 @@ def main() -> None:
         print(f"  request hash : {route.request_hash}")
         # Sign & broadcast route.tx_data, then poll:
         #   final = client.poll_status(route.request_hash)
-        #   print(final.overall_status())
+        #   print(final.is_success(), final.bungee_status_code)
 
 
 if __name__ == "__main__":

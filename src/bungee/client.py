@@ -13,7 +13,7 @@ from bungee._transport import (
     normalize_base_url,
     parse_envelope,
 )
-from bungee.constants import DEFAULT_BASE_URL, TERMINAL_STATUSES
+from bungee.constants import DEFAULT_BASE_URL
 from bungee.models import (
     BridgeStatus,
     BuildTxResponse,
@@ -258,9 +258,13 @@ class BungeeClient(_BaseClient):
         """Poll a transfer's status until it reaches a terminal state.
 
         Repeatedly calls :meth:`get_status`, sleeping ``interval`` seconds
-        between checks, until the first entry's destination status is in
-        :data:`bungee.constants.TERMINAL_STATUSES` (``COMPLETED`` / ``REFUNDED``
-        / ``FAILED``).
+        between checks, until the first entry is terminal per
+        :meth:`BridgeStatus.is_terminal` — i.e. its ``bungeeStatusCode`` reaches
+        ``FULFILLED``/``SETTLED`` (success) or ``EXPIRED``/``CANCELLED``/
+        ``REFUND_PENDING``/``REFUNDED`` (unsuccessful). Terminality is driven by
+        the integer status code, not the destination status string (which only
+        ever reports ``PENDING``/``COMPLETED``); check
+        :meth:`BridgeStatus.is_success` on the result to distinguish the outcome.
 
         Args:
             request_hash: The route's request hash / origin tx hash.
@@ -269,7 +273,7 @@ class BungeeClient(_BaseClient):
             timeout: Maximum total seconds to wait before giving up.
 
         Returns:
-            The terminal :class:`BridgeStatus`.
+            The terminal :class:`BridgeStatus` (whether successful or not).
 
         Raises:
             TimeoutError: If no terminal state is reached within ``timeout``.
@@ -278,19 +282,19 @@ class BungeeClient(_BaseClient):
         Example::
 
             final = client.poll_status(route.request_hash, interval=5, timeout=600)
-            print(final.overall_status())  # e.g. "COMPLETED"
+            print(final.is_success(), final.bungee_status_code)
         """
         deadline = time.monotonic() + timeout
         while True:
             statuses = self.get_status(request_hash)
             status = statuses[0] if statuses else None
-            if status is not None and status.overall_status() in TERMINAL_STATUSES:
+            if status is not None and status.is_terminal():
                 return status
             if time.monotonic() >= deadline:
-                last = status.overall_status() if status is not None else None
+                last = status.bungee_status_code if status is not None else None
                 raise TimeoutError(
                     f"Transfer {request_hash} did not reach a terminal status within "
-                    f"{timeout}s (last status: {last})"
+                    f"{timeout}s (last bungeeStatusCode: {last})"
                 )
             if interval:
                 time.sleep(interval)
@@ -519,13 +523,13 @@ class AsyncBungeeClient(_BaseClient):
         while True:
             statuses = await self.get_status(request_hash)
             status = statuses[0] if statuses else None
-            if status is not None and status.overall_status() in TERMINAL_STATUSES:
+            if status is not None and status.is_terminal():
                 return status
             if time.monotonic() >= deadline:
-                last = status.overall_status() if status is not None else None
+                last = status.bungee_status_code if status is not None else None
                 raise TimeoutError(
                     f"Transfer {request_hash} did not reach a terminal status within "
-                    f"{timeout}s (last status: {last})"
+                    f"{timeout}s (last bungeeStatusCode: {last})"
                 )
             if interval:
                 await asyncio.sleep(interval)

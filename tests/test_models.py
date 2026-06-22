@@ -96,7 +96,8 @@ def test_build_tx_response() -> None:
 
 
 def test_bridge_status_overall_status() -> None:
-    item = status_result("COMPLETED", "COMPLETED")[0]
+    # SETTLED (4): the destination string reports COMPLETED.
+    item = status_result("COMPLETED", "COMPLETED", bungee_status_code=4)[0]
     status = BridgeStatus.model_validate(item)
     assert status.overall_status() == "COMPLETED"
     assert status.origin_data is not None
@@ -105,10 +106,54 @@ def test_bridge_status_overall_status() -> None:
     assert status.destination_data.destination_chain_id == 10
 
 
-def test_bridge_status_pending() -> None:
-    item = status_result("PENDING", "PENDING")[0]
-    status = BridgeStatus.model_validate(item)
-    assert status.overall_status() == "PENDING"
+def test_bridge_status_success_terminal() -> None:
+    # FULFILLED (3) and SETTLED (4) are successful terminals.
+    for code in (3, 4):
+        status = BridgeStatus.model_validate(
+            status_result("COMPLETED", "COMPLETED", bungee_status_code=code)[0]
+        )
+        assert status.is_terminal()
+        assert status.is_success()
+
+
+def test_bridge_status_pending_not_terminal() -> None:
+    # Codes 0-2 are in-flight even though the string says PENDING.
+    for code in (0, 1, 2):
+        status = BridgeStatus.model_validate(
+            status_result("PENDING", "PENDING", bungee_status_code=code)[0]
+        )
+        assert status.overall_status() == "PENDING"
+        assert not status.is_terminal()
+        assert not status.is_success()
+
+
+def test_bridge_status_refund_is_terminal_despite_pending_string() -> None:
+    # REFUNDED (8) while destinationData.status is still "PENDING" must be
+    # treated as terminal (this is the bug poll_status used to hang on).
+    status = BridgeStatus.model_validate(
+        status_result("PENDING", "PENDING", bungee_status_code=8)[0]
+    )
+    assert status.overall_status() == "PENDING"  # string never advances
+    assert status.is_terminal()
+    assert not status.is_success()
+
+
+def test_bridge_status_expired_and_cancelled_are_terminal_failures() -> None:
+    for code in (5, 6, 7):  # EXPIRED, CANCELLED, REFUND_PENDING
+        status = BridgeStatus.model_validate(
+            status_result("PENDING", "PENDING", bungee_status_code=code)[0]
+        )
+        assert status.is_terminal()
+        assert not status.is_success()
+
+
+def test_bridge_status_populated_refund_object_is_terminal() -> None:
+    # A populated refund object is terminal even if the code lags behind.
+    status = BridgeStatus.model_validate(
+        status_result("PENDING", "PENDING", bungee_status_code=0, refund={"txHash": "0xabc"})[0]
+    )
+    assert status.is_terminal()
+    assert not status.is_success()
 
 
 def test_models_allow_unknown_fields() -> None:

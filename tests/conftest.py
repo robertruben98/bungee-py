@@ -193,8 +193,19 @@ BUILD_TX_RESULT: Dict[str, Any] = {
 }
 
 
-def status_result(origin: str, destination: str) -> List[Dict[str, Any]]:
-    """Build a one-entry ``/bungee/status`` result with the given statuses."""
+def status_result(
+    origin: str,
+    destination: str,
+    *,
+    bungee_status_code: int = 0,
+    refund: Any = None,
+) -> List[Dict[str, Any]]:
+    """Build a one-entry ``/bungee/status`` result.
+
+    ``bungee_status_code`` is the authoritative terminality signal (the
+    destination status string only ever reports PENDING/COMPLETED, so it is set
+    independently here to mirror the real API).
+    """
     return [
         {
             "hash": "0xdd814748249756d6f523a8dadbb14a9d7cf7e615d5491586b4e56c8b93963aca",
@@ -215,8 +226,8 @@ def status_result(origin: str, destination: str) -> List[Dict[str, Any]]:
                 "timestamp": None,
             },
             "routeDetails": None,
-            "bungeeStatusCode": 0,
-            "refund": None,
+            "bungeeStatusCode": bungee_status_code,
+            "refund": refund,
         }
     ]
 

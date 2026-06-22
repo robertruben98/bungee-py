@@ -17,11 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Typed pydantic v2 models with `extra="allow"` for forward compatibility.
 - Endpoints: `get_tokens`, `get_supported_chains`, `get_quote` (auto + manual
   routes), `build_tx`, and `get_status`.
-- `poll_status` helper that polls a transfer to a terminal state
-  (`COMPLETED` / `REFUNDED` / `FAILED`).
+- `poll_status` helper that polls a transfer to a terminal state. Terminality
+  and success are driven by the integer `bungeeStatusCode`
+  (`FULFILLED`/`SETTLED` = success; `EXPIRED`/`CANCELLED`/`REFUND_PENDING`/
+  `REFUNDED` = unsuccessful) — not the `destinationData.status` string, which
+  only ever reports `PENDING`/`COMPLETED`. `BridgeStatus.is_terminal()` and
+  `is_success()` expose this.
 - `BungeeError` / `BungeeAPIError` exception hierarchy, including handling of the
   per-IP rate-limit response (`HTTP 429`).
-- `ChainId` enum and `NATIVE_TOKEN_ADDRESS` sentinel constants.
+- `ChainId` and `BungeeStatusCode` enums and the `NATIVE_TOKEN_ADDRESS` sentinel.
 - `py.typed` marker, respx-mocked unit tests, and live integration tests.
 
 [Unreleased]: https://github.com/robertruben98/bungee-py/compare/v0.1.0...HEAD

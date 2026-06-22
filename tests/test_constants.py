@@ -3,8 +3,10 @@
 from bungee.constants import (
     DEFAULT_BASE_URL,
     NATIVE_TOKEN_ADDRESS,
-    TERMINAL_STATUSES,
+    BungeeStatusCode,
     ChainId,
+    is_success_status_code,
+    is_terminal_status_code,
 )
 
 
@@ -28,10 +30,33 @@ def test_chain_id_is_int_for_query_params() -> None:
     assert str(int(ChainId.BASE)) == "8453"
 
 
-def test_terminal_statuses() -> None:
-    assert "COMPLETED" in TERMINAL_STATUSES
-    assert "REFUNDED" in TERMINAL_STATUSES
-    assert "FAILED" in TERMINAL_STATUSES
-    # In-flight states must NOT be terminal, or polling would stop early.
-    assert "PENDING" not in TERMINAL_STATUSES
-    assert "IN_PROGRESS" not in TERMINAL_STATUSES
+def test_status_code_enum_mapping() -> None:
+    # Mapping verified against the Bungee status-codes docs.
+    assert BungeeStatusCode.PENDING.value == 0
+    assert BungeeStatusCode.ASSIGNED.value == 1
+    assert BungeeStatusCode.EXTRACTED.value == 2
+    assert BungeeStatusCode.FULFILLED.value == 3
+    assert BungeeStatusCode.SETTLED.value == 4
+    assert BungeeStatusCode.EXPIRED.value == 5
+    assert BungeeStatusCode.CANCELLED.value == 6
+    assert BungeeStatusCode.REFUND_PENDING.value == 7
+    assert BungeeStatusCode.REFUNDED.value == 8
+
+
+def test_is_terminal_status_code() -> None:
+    # In-flight codes (0-2) are NOT terminal, or polling would stop early.
+    for code in (0, 1, 2):
+        assert not is_terminal_status_code(code)
+    # Fulfilled/settled and every failure/refund code ARE terminal.
+    for code in (3, 4, 5, 6, 7, 8):
+        assert is_terminal_status_code(code)
+    assert not is_terminal_status_code(None)
+
+
+def test_is_success_status_code() -> None:
+    # Only FULFILLED/SETTLED count as success; refund/expiry/cancel do not.
+    assert is_success_status_code(3)
+    assert is_success_status_code(4)
+    for code in (0, 1, 2, 5, 6, 7, 8):
+        assert not is_success_status_code(code)
+    assert not is_success_status_code(None)

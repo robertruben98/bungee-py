@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import IntEnum
-from typing import FrozenSet
+from typing import FrozenSet, Optional
 
 #: Default Bungee API base URL. Override via ``BungeeClient(base_url=...)``.
 DEFAULT_BASE_URL = "https://public-backend.bungee.exchange/api/v1"
@@ -50,14 +50,60 @@ class ChainId(IntEnum):
     SCROLL = 534352
 
 
-#: Bridge/swap statuses that ``poll_status`` treats as final by default.
-#: ``COMPLETED`` is the success terminal; ``REFUNDED`` and ``FAILED`` are
-#: unsuccessful terminals. Intermediate states such as ``PENDING`` and
-#: ``IN_PROGRESS`` are deliberately excluded so polling keeps going.
-TERMINAL_STATUSES: FrozenSet[str] = frozenset(
+class BungeeStatusCode(IntEnum):
+    """The integer ``bungeeStatusCode`` returned in ``GET /bungee/status``.
+
+    This integer — not the ``destinationData.status`` string — is the
+    authoritative signal for a transfer's progress and outcome. The string
+    statuses only ever report ``PENDING`` or ``COMPLETED`` and never surface a
+    refund/expiry, so terminality and success are judged from this code.
+
+    The lifecycle runs ``PENDING -> ASSIGNED -> EXTRACTED -> FULFILLED ->
+    SETTLED`` for a successful transfer, or terminates in ``EXPIRED`` /
+    ``CANCELLED`` / ``REFUND_PENDING`` / ``REFUNDED`` when it does not complete.
+    """
+
+    PENDING = 0
+    ASSIGNED = 1
+    EXTRACTED = 2
+    FULFILLED = 3
+    SETTLED = 4
+    EXPIRED = 5
+    CANCELLED = 6
+    REFUND_PENDING = 7
+    REFUNDED = 8
+
+
+#: ``bungeeStatusCode`` values that ``poll_status`` treats as final. A transfer
+#: is done once the destination is fulfilled/settled, or once it has expired,
+#: been cancelled, or entered the refund flow. Codes 0-2 (``PENDING`` /
+#: ``ASSIGNED`` / ``EXTRACTED``) are in-flight and keep polling going.
+TERMINAL_STATUS_CODES: FrozenSet[int] = frozenset(
     {
-        "COMPLETED",
-        "REFUNDED",
-        "FAILED",
+        int(BungeeStatusCode.FULFILLED),
+        int(BungeeStatusCode.SETTLED),
+        int(BungeeStatusCode.EXPIRED),
+        int(BungeeStatusCode.CANCELLED),
+        int(BungeeStatusCode.REFUND_PENDING),
+        int(BungeeStatusCode.REFUNDED),
     }
 )
+
+#: Terminal ``bungeeStatusCode`` values that represent a *successful* transfer
+#: (the output was delivered on the destination chain).
+SUCCESS_STATUS_CODES: FrozenSet[int] = frozenset(
+    {
+        int(BungeeStatusCode.FULFILLED),
+        int(BungeeStatusCode.SETTLED),
+    }
+)
+
+
+def is_terminal_status_code(code: Optional[int]) -> bool:
+    """Return ``True`` if ``code`` is a final ``bungeeStatusCode`` (success or not)."""
+    return code is not None and code in TERMINAL_STATUS_CODES
+
+
+def is_success_status_code(code: Optional[int]) -> bool:
+    """Return ``True`` if ``code`` is a *successful* terminal ``bungeeStatusCode``."""
+    return code is not None and code in SUCCESS_STATUS_CODES

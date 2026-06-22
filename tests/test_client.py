@@ -193,14 +193,40 @@ def test_injected_client_not_closed() -> None:
 
 @respx.mock
 def test_poll_status_returns_on_terminal(client: BungeeClient) -> None:
+    # In-flight (code 1) then SETTLED (code 4) -> success terminal.
     respx.get(f"{BASE}/bungee/status").mock(
         side_effect=[
-            httpx.Response(200, json=envelope(status_result("IN_PROGRESS", "PENDING"))),
-            httpx.Response(200, json=envelope(status_result("COMPLETED", "COMPLETED"))),
+            httpx.Response(
+                200, json=envelope(status_result("PENDING", "PENDING", bungee_status_code=1))
+            ),
+            httpx.Response(
+                200, json=envelope(status_result("COMPLETED", "COMPLETED", bungee_status_code=4))
+            ),
         ]
     )
     final = client.poll_status("0xabc", interval=0, timeout=5)
-    assert final.overall_status() == "COMPLETED"
+    assert final.is_terminal()
+    assert final.is_success()
+
+
+@respx.mock
+def test_poll_status_returns_on_refund_terminal(client: BungeeClient) -> None:
+    # The regression: a REFUNDED transfer keeps destinationData.status="PENDING"
+    # forever. poll_status must return it as terminal, not raise TimeoutError.
+    respx.get(f"{BASE}/bungee/status").mock(
+        side_effect=[
+            httpx.Response(
+                200, json=envelope(status_result("PENDING", "PENDING", bungee_status_code=2))
+            ),
+            httpx.Response(
+                200, json=envelope(status_result("PENDING", "PENDING", bungee_status_code=8))
+            ),
+        ]
+    )
+    final = client.poll_status("0xabc", interval=0, timeout=5)
+    assert final.is_terminal()
+    assert not final.is_success()
+    assert final.bungee_status_code == 8
 
 
 @respx.mock

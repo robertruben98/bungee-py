@@ -92,13 +92,32 @@ async def test_rate_limit_raises_api_error() -> None:
 async def test_poll_status_returns_on_terminal() -> None:
     respx.get(f"{BASE}/bungee/status").mock(
         side_effect=[
-            httpx.Response(200, json=envelope(status_result("IN_PROGRESS", "IN_PROGRESS"))),
-            httpx.Response(200, json=envelope(status_result("COMPLETED", "COMPLETED"))),
+            httpx.Response(
+                200, json=envelope(status_result("PENDING", "PENDING", bungee_status_code=2))
+            ),
+            httpx.Response(
+                200, json=envelope(status_result("COMPLETED", "COMPLETED", bungee_status_code=4))
+            ),
         ]
     )
     async with AsyncBungeeClient() as client:
         final = await client.poll_status("0xabc", interval=0, timeout=5)
-    assert final.overall_status() == "COMPLETED"
+    assert final.is_terminal()
+    assert final.is_success()
+
+
+@respx.mock
+async def test_poll_status_returns_on_refund_terminal() -> None:
+    # REFUNDED while the destination string stays PENDING must be terminal.
+    respx.get(f"{BASE}/bungee/status").mock(
+        return_value=httpx.Response(
+            200, json=envelope(status_result("PENDING", "PENDING", bungee_status_code=8))
+        )
+    )
+    async with AsyncBungeeClient() as client:
+        final = await client.poll_status("0xabc", interval=0, timeout=5)
+    assert final.is_terminal()
+    assert not final.is_success()
 
 
 @respx.mock

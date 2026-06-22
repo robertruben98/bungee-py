@@ -55,8 +55,14 @@ with BungeeClient() as client:
 
     # 2. Sign & broadcast route.tx_data with your wallet of choice, then:
     final = client.poll_status(route.request_hash)
-    print(final.overall_status())       # e.g. "COMPLETED"
+    print(final.is_success(), final.bungee_status_code)  # e.g. True 4 (SETTLED)
 ```
+
+`poll_status` returns once the transfer is terminal. Terminality is judged from
+the integer `bungeeStatusCode` (`FULFILLED`/`SETTLED` = success;
+`EXPIRED`/`CANCELLED`/`REFUND_PENDING`/`REFUNDED` = unsuccessful), **not** from
+the `destinationData.status` string, which only ever reports `PENDING` or
+`COMPLETED`. Call `final.is_success()` to check the outcome.
 
 ### Async
 

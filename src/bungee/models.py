@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from bungee.constants import is_success_status_code, is_terminal_status_code
+
 
 class _Model(BaseModel):
     """Base config shared by every model: alias support + forward-compat.
@@ -447,11 +449,19 @@ class StatusDestinationData(_Model):
 class BridgeStatus(_Model):
     """One status entry from ``GET /bungee/status``.
 
-    The headline :attr:`destination_data` ``status`` drives terminality: it
-    transitions through ``PENDING``/``IN_PROGRESS`` to a terminal
-    ``COMPLETED``/``REFUNDED``/``FAILED`` (see
-    :data:`bungee.constants.TERMINAL_STATUSES`). :meth:`overall_status` returns
-    that value for convenience.
+    Terminality and success are judged from the integer
+    :attr:`bungee_status_code` (a :class:`bungee.constants.BungeeStatusCode`),
+    **not** from the ``destination_data`` / ``origin_data`` status strings: those
+    strings only ever report ``PENDING`` or ``COMPLETED`` and never surface a
+    refund, expiry, or cancellation. The code runs
+    ``PENDING -> ASSIGNED -> EXTRACTED -> FULFILLED -> SETTLED`` for a
+    successful transfer, or ends in ``EXPIRED`` / ``CANCELLED`` /
+    ``REFUND_PENDING`` / ``REFUNDED`` otherwise.
+
+    Use :meth:`is_terminal` to tell whether the transfer has finished (in either
+    direction) and :meth:`is_success` to tell whether it finished successfully.
+    :meth:`overall_status` still returns the destination-side status string for
+    display.
     """
 
     hash: Optional[str] = Field(default=None, description="The request hash being tracked.")
@@ -465,14 +475,31 @@ class BridgeStatus(_Model):
         default=None, alias="routeDetails", description="Route metadata, once known."
     )
     bungee_status_code: Optional[int] = Field(
-        default=None, alias="bungeeStatusCode", description="Bungee's internal status code."
+        default=None,
+        alias="bungeeStatusCode",
+        description="Authoritative integer status (see bungee.constants.BungeeStatusCode): "
+        "0 PENDING, 1 ASSIGNED, 2 EXTRACTED, 3 FULFILLED, 4 SETTLED, 5 EXPIRED, "
+        "6 CANCELLED, 7 REFUND_PENDING, 8 REFUNDED.",
     )
     refund: Optional[Dict[str, Any]] = Field(
         default=None, description="Refund details, present if the transfer was refunded."
     )
 
+    def is_terminal(self) -> bool:
+        """Return ``True`` once the transfer has finished (succeeded, refunded, or expired).
+
+        Driven by :attr:`bungee_status_code`. A populated :attr:`refund` object
+        also counts as terminal, in case a refund is reported before the code
+        advances.
+        """
+        return is_terminal_status_code(self.bungee_status_code) or self.refund is not None
+
+    def is_success(self) -> bool:
+        """Return ``True`` if the transfer finished successfully (fulfilled/settled)."""
+        return is_success_status_code(self.bungee_status_code)
+
     def overall_status(self) -> Optional[str]:
-        """Return the destination-side status string used to judge terminality."""
+        """Return the destination-side status string (for display, not terminality)."""
         if self.destination_data is not None:
             return self.destination_data.status
         return None
